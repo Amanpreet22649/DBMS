@@ -1,0 +1,127 @@
+1. DROP TABLES (for clean setup)
+-- Drop in reverse order to respect Foreign Key constraints
+DROP VIEW IF EXISTS IssuedBooks;
+DROP TABLE IF EXISTS Transactions;
+DROP TABLE IF EXISTS Books;
+DROP TABLE IF EXISTS Members;
+
+
+-- 2. CREATE TABLE Members
+-- Member_ID: Primary Key, Auto-incremented
+-- Contact & Email: Unique constraints
+CREATE TABLE Members (
+    Member_ID INT PRIMARY KEY AUTO_INCREMENT,
+    Name VARCHAR(50) NOT NULL,
+    Contact VARCHAR(15) UNIQUE NOT NULL,
+    Email VARCHAR(50) UNIQUE
+);
+
+-- 3. CREATE TABLE Books
+-- Book_ID: Primary Key, Auto-incremented
+-- Status: ENUM for controlled values ('Available', 'Issued')
+CREATE TABLE Books (
+    Book_ID INT PRIMARY KEY AUTO_INCREMENT,
+    Title VARCHAR(100) NOT NULL,
+    Author VARCHAR(50) NOT NULL,
+    Publisher VARCHAR(50),
+    Status ENUM('Available', 'Issued') DEFAULT 'Available'
+);
+
+-- 4. CREATE TABLE Transactions
+-- Trans_ID: Primary Key, Auto-incremented
+-- Foreign Keys link to Books and Members
+-- CHECK constraint ensures Issue_Date is not a future date (as planned in the document)
+CREATE TABLE Transactions (
+    Trans_ID INT PRIMARY KEY AUTO_INCREMENT,
+    Issue_Date DATE NOT NULL,
+    Due_Date DATE NOT NULL, -- Added Due_Date for standard library practice
+    Return_Date DATE,
+    Book_ID INT NOT NULL,
+    Member_ID INT NOT NULL,
+    FOREIGN KEY (Book_ID) REFERENCES Books(Book_ID),
+    FOREIGN KEY (Member_ID) REFERENCES Members(Member_ID),
+    CHECK (Issue_Date <= CURDATE())
+);
+
+
+-- --------------------------------------------------------
+-- Phase 3: DML Operations (Insert Sample Data)
+-- --------------------------------------------------------
+
+-- 1. Insert Sample Members
+INSERT INTO Members (Name, Contact, Email) VALUES
+('Rahul Mehta', '9876543210', 'rahul.m@example.com'),
+('Priya Sharma', '9988776655', 'priya.s@example.com'),
+('Amit Kumar', '9000111222', 'amit.k@example.com');
+
+-- 2. Insert Sample Books
+INSERT INTO Books (Title, Author, Publisher) VALUES
+('1984', 'George Orwell', 'Penguin'), -- Book_ID 1
+('The Alchemist', 'Paulo Coelho', 'HarperCollins'), -- Book_ID 2
+('Sapiens: A Brief History of Humankind', 'Yuval Noah Harari', 'Harper'), -- Book_ID 3
+('To Kill a Mockingbird', 'Harper Lee', 'Grand Central Publishing'); -- Book_ID 4
+
+-- 3. Insert Sample Transaction Data
+-- Rahul (Member_ID 1) issues Book 1 (1984) and Book 3 (Sapiens)
+INSERT INTO Transactions (Issue_Date, Due_Date, Book_ID, Member_ID) VALUES
+(CURDATE() - INTERVAL 10 DAY, CURDATE() - INTERVAL 3 DAY, 1, 1),
+(CURDATE() - INTERVAL 5 DAY, CURDATE() + INTERVAL 2 DAY, 3, 1);
+
+-- Priya (Member_ID 2) issues Book 4 (Mockingbird) and returns it
+INSERT INTO Transactions (Issue_Date, Due_Date, Return_Date, Book_ID, Member_ID) VALUES
+(CURDATE() - INTERVAL 20 DAY, CURDATE() - INTERVAL 13 DAY, CURDATE() - INTERVAL 5 DAY, 4, 2);
+
+-- 4. Update Book Status based on Transactions
+-- Book 1 and 3 are currently Issued (by Member 1)
+UPDATE Books SET Status = 'Issued' WHERE Book_ID IN (1, 3);
+-- Book 4 was returned, so its status remains 'Available' (or should be updated back if it was 'Issued')
+UPDATE Books SET Status = 'Available' WHERE Book_ID = 4;
+
+
+-- --------------------------------------------------------
+-- Phase 3: Queries & View Creation
+-- --------------------------------------------------------
+
+-- 1. Simple SELECT
+SELECT * FROM Books;
+
+-- 2. WHERE clause: Find books by a specific author
+SELECT Title, Publisher FROM Books WHERE Author = 'George Orwell';
+
+-- 3. GROUP BY and HAVING: Count available and issued books
+SELECT Status, COUNT() AS TotalCount FROM Books GROUP BY Status HAVING COUNT() > 0;
+
+-- 4. JOIN Query: All current issues (where Return_Date is NULL)
+SELECT
+    B.Title,
+    M.Name AS MemberName,
+    T.Issue_Date,
+    T.Due_Date
+FROM Books B
+JOIN Transactions T ON B.Book_ID = T.Book_ID
+JOIN Members M ON M.Member_ID = T.Member_ID
+WHERE T.Return_Date IS NULL;
+
+-- 5. CREATE VIEW: IssuedBooks (as planned in the document, but checking for NULL return date)
+CREATE VIEW IssuedBooks AS
+SELECT
+    B.Title,
+    M.Name,
+    T.Issue_Date
+FROM Books B
+JOIN Transactions T ON B.Book_ID = T.Book_ID
+JOIN Members M ON M.Member_ID = T.Member_ID
+WHERE T.Return_Date IS NULL;
+
+-- 6. Use the View
+SELECT * FROM IssuedBooks;
+
+-- 7. Advanced Query: Find members with overdue books
+SELECT
+    M.Name,
+    B.Title,
+    T.Due_Date
+FROM Members M
+JOIN Transactions T ON M.Member_ID = T.Member_ID
+JOIN Books B ON T.Book_ID = B.Book_ID
+WHERE T.Due_Date < CURDATE() AND T.Return_Date IS NULL;
